@@ -4012,13 +4012,6 @@ function ClientApp({ session, onLogout, onAccountGone, justSignedUp, clearSigned
     if (motivation) markMotivationSeen(motivation.id);
     setMotivation(null);
   };
-  /* Το καθημερινό μήνυμα των 9:00 (Δευτέρα–Παρασκευή). Βγαίνει μία
-     φορά τη μέρα, με μαύρη οθόνη, την πρώτη φορά που μπαίνει. */
-  const [daily, setDaily] = useState(null);
-  const closeDaily = () => {
-    if (daily) markDailySeen(daily.day);
-    setDaily(null);
-  };
   /* Μία ερώτηση με το άνοιγμα: έχει δηλώσει στόχους ή όχι. Από αυτό
      κρίνεται αν φαίνεται ο κεραυνός. */
   useEffect(() => {
@@ -4155,24 +4148,19 @@ function ClientApp({ session, onLogout, onAccountGone, justSignedUp, clearSigned
        μέσα στην εφαρμογή. */
     if (!who.error && who.data && who.data.approved === false) { onAccountGone("pending"); return; }
 
-    const [n, mine, unread, open, ask, mot, dg] = await Promise.all([
+    const [n, mine, unread, open, ask, mot] = await Promise.all([
       sb.rpc("my_notifications", { p_client_id: session.clientId }),
       sb.rpc("my_bookings", { p_client_id: session.clientId }),
       sb.rpc("my_chat_unread", { p_client_id: session.clientId }),
       sb.rpc("chat_is_open", {}),
       sb.rpc("my_checkin_prompts", { p_client_id: session.clientId }),
       sb.rpc("my_motivation", { p_client_id: session.clientId }),
-      sb.rpc("my_daily_greeting", { p_client_id: session.clientId }),
     ]);
     if (!n.error && n.data) { setNotifs(n.data); reportNotifications(n.data); }
     if (!ask.error && Array.isArray(ask.data)) setPrompts(ask.data);
     /* Μήνυμα κινήτρου της προπόνησης που τρέχει. Βγαίνει μία φορά. */
     if (!mot.error && mot.data && mot.data.id && !motivationSeen(mot.data.id)) {
       setMotivation((cur) => (cur && cur.id === mot.data.id ? cur : mot.data));
-    }
-    /* Καλημέρα της ημέρας. Μία φορά ανά μέρα. */
-    if (!dg.error && dg.data && dg.data.day && !dailySeen(dg.data.day)) {
-      setDaily((cur) => (cur && cur.day === dg.data.day ? cur : dg.data));
     }
     if (!mine.error && mine.data) { reportBookings(mine.data.bookings || []); reportMine(mine.data); }
 
@@ -4446,9 +4434,6 @@ function ClientApp({ session, onLogout, onAccountGone, justSignedUp, clearSigned
         </div>
       ))}
 
-      {daily && !motivation && !holGreet && prompts.length === 0 && (
-        <DailyGreeting item={daily} onClose={closeDaily} />
-      )}
     </div>
   );
 }
@@ -4719,78 +4704,6 @@ function markMotivationSeen(id) {
     if (!list.includes(id)) list.push(id);
     localStorage.setItem(MOTIVATION_SEEN_KEY, JSON.stringify(list.slice(-30)));
   } catch (e) { /* ignore */ }
-}
-
-/* ============================================================
-   Καλημέρα της ημέρας — 9:00, Δευτέρα έως Παρασκευή
-   (send_daily_greeting). Μαύρη οθόνη: η μέρα λίγο πάνω από το
-   κέντρο, το μήνυμα από κάτω, «Πάμε!» στο κάτω μέρος.
-   Τα χρώματα γράφονται με τιμή, για να μην τα αντιστρέψει το
-   σκούρο θέμα.
-   ============================================================ */
-const DAILY_SEEN_KEY = "kinesis_daily_seen";
-function dailySeen(day) {
-  try { return JSON.parse(localStorage.getItem(DAILY_SEEN_KEY) || "[]").includes(String(day)); }
-  catch (e) { return false; }
-}
-function markDailySeen(day) {
-  try {
-    const list = JSON.parse(localStorage.getItem(DAILY_SEEN_KEY) || "[]");
-    if (!list.includes(String(day))) list.push(String(day));
-    localStorage.setItem(DAILY_SEEN_KEY, JSON.stringify(list.slice(-14)));
-  } catch (e) { /* ignore */ }
-}
-
-function DailyGreeting({ item, onClose }) {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    /* Μόλις ανοίξει μετράει ως «το είδε», για να μην ξαναβγεί σήμερα. */
-    markDailySeen(item.day);
-    const raf = requestAnimationFrame(() => setShown(true));
-    return () => cancelAnimationFrame(raf);
-  }, [item.day]);
-
-  const ease = "cubic-bezier(.2,.8,.2,1)";
-  return (
-    <div className="fixed inset-0 z-[70] flex flex-col px-8"
-      style={{
-        background: "#000000", color: "#FFFFFF",
-        opacity: shown ? 1 : 0, transition: "opacity .45s ease",
-        paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "calc(env(safe-area-inset-bottom) + 28px)",
-      }}
-      role="dialog" aria-modal="true" aria-label={item.weekday || "Καλημέρα"}>
-      {/* Λιγότερο κενό πάνω απ' ό,τι κάτω: το κείμενο κάθεται λίγο πάνω από το κέντρο. */}
-      <div style={{ flex: "0.75 1 0%" }} />
-      <div className="text-center">
-        <h2 className="f-display font-extrabold leading-[0.95] tracking-tight"
-          style={{
-            fontSize: "clamp(44px, 14vw, 72px)", color: "#FFFFFF",
-            transform: shown ? "translateY(0)" : "translateY(14px)",
-            opacity: shown ? 1 : 0, transition: `transform .6s ${ease} .1s, opacity .6s ease .1s`,
-          }}>
-          {String(item.weekday || "").normalize("NFD").replace(/[\u0301\u0308]/g, "").normalize("NFC").toUpperCase()}
-        </h2>
-        <p className="mx-auto mt-5 max-w-sm text-[19px] font-medium leading-snug"
-          style={{
-            color: "rgba(255,255,255,0.78)",
-            transform: shown ? "translateY(0)" : "translateY(14px)",
-            opacity: shown ? 1 : 0, transition: `transform .6s ${ease} .3s, opacity .6s ease .3s`,
-          }}>
-          {item.body}
-        </p>
-      </div>
-      <div style={{ flex: "1 1 0%" }} />
-      <button type="button" onClick={onClose}
-        className="f-display mx-auto h-14 w-full max-w-sm rounded-2xl text-[17px] font-bold tracking-wide select-none focus:outline-none"
-        style={{
-          background: "#FFFFFF", color: "#000000", border: "1px solid #FFFFFF",
-          opacity: shown ? 1 : 0, transition: "opacity .6s ease .5s",
-        }}>
-        Πάμε!
-      </button>
-    </div>
-  );
 }
 
 const CONFETTI_COLORS = ["#E24B4A", "#EF9F27", "#378ADD", "#1D9E75", "#D4537E", "#7F77DD", "#FAC775"];
